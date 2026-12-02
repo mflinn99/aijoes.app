@@ -32,6 +32,44 @@ import {
 // asking a new one: the question, the people involved, the questionnaire, then
 // invitations to each person.
 
+const WORKFLOWS = [
+  {
+    id: "board",
+    title: "Board decision",
+    description: "Put a strategic or operating decision to your board.",
+    example: "Should we open a second factory in the Midlands next year?",
+    fields: [],
+  },
+  {
+    id: "venture",
+    title: "New venture",
+    description: "Test a business idea using the six decision lenses.",
+    example: "Should we fund a pilot for this venture?",
+    fields: [
+      ["Reality", "Customer need and evidence that it exists"],
+      ["Risk", "Main assumptions, constraints and failure risks"],
+      ["Upside", "Market opportunity and commercial potential"],
+      ["Execution", "Pilot, resources and milestones"],
+      ["Perception", "Customer, team and stakeholder reactions"],
+      ["Judgement", "Options and the criteria for choosing between them"],
+    ],
+  },
+  {
+    id: "investment",
+    title: "Investment & acquisition",
+    description: "Screen an opportunity and prepare it for committee review.",
+    example: "Should we progress this MSP acquisition to due diligence?",
+    fields: [
+      ["Target and thesis", "Strategic fit and reason to invest"],
+      ["Financials", "Price, earnings, funding and return assumptions"],
+      ["Commercial diligence", "Revenue quality, customer mix and concentration"],
+      ["Operations and integration", "People, systems and integration dependencies"],
+      ["Risks and evidence gaps", "Open diligence items and deal-breakers"],
+      ["Decision and conditions", "Proposed next step and conditions for approval"],
+    ],
+  },
+] as const;
+
 export function QuestionList() {
   const list = savedConsultations();
   const org = loadOrganisation();
@@ -55,6 +93,17 @@ export function QuestionList() {
         </Button>
       }
     >
+      <Section title="Start a decision">
+        <div className="grid gap-3 md:grid-cols-3">
+          {WORKFLOWS.map(({ id, title, description }) => (
+            <Link key={id} href={id === "board" ? "/questions/new" : `/questions/new?workflow=${id}`}
+              className="block rounded-md border border-border bg-card p-4 text-foreground no-underline hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+              <span className="block font-semibold">{title}</span>
+              <span className="mt-1 block text-sm text-muted-foreground">{description}</span>
+            </Link>
+          ))}
+        </div>
+      </Section>
       {org.people.length === 0 && (
         <p className="mb-6 rounded-md border border-border bg-card p-4 text-sm">
           Start by assembling <Link href="/organisation" className="font-semibold underline underline-offset-4">your board</Link>: your
@@ -123,7 +172,20 @@ export function NewQuestion() {
   const ready = hasContactDetails(org);
 
   // "Revisit as a new question" from the decision log: start from that decision.
-  const revisitId = new URLSearchParams(useSearch()).get("revisit");
+  const params = new URLSearchParams(useSearch());
+  const revisitId = params.get("revisit");
+  const workflow = WORKFLOWS.find(({ id }) => id === params.get("workflow")) ?? WORKFLOWS[0];
+  const [workflowNotes, setWorkflowNotes] = useState<Record<string, string>>({});
+  const decisionContext = [
+    ...(workflow.id === "board" ? [] : [
+      `Decision workflow: ${workflow.title}`,
+      ...workflow.fields.flatMap(([label]) => {
+        const note = workflowNotes[label]?.trim();
+        return note ? [`${label}: ${note}`] : [];
+      }),
+    ]),
+    context.trim(),
+  ].filter(Boolean).join("\n\n");
   const [revisiting, setRevisiting] = useState<DecisionRecord | null>(null);
   useEffect(() => {
     const link = org.workspace;
@@ -142,7 +204,7 @@ export function NewQuestion() {
 
   if (!ready) {
     return (
-      <WorkspaceShell title="Ask the board">
+      <WorkspaceShell title={workflow.id === "board" ? "Ask the board" : workflow.title}>
         <p className="text-sm">
           Before asking a question, add your contact details (organisation name, your name and email) in{" "}
           <Link href="/organisation" className="font-semibold underline underline-offset-4">
@@ -157,9 +219,10 @@ export function NewQuestion() {
   async function draft() {
     setError("");
     if (!question.trim()) return setError("Write the question first.");
+    if (decisionContext.length > LIMITS.context) return setError("Shorten the supporting notes and context before continuing.");
     setDrafting(true);
     try {
-      const res = await api.draftQuestionnaire(question.trim(), context.trim(), people.map((p) => p.role));
+      const res = await api.draftQuestionnaire(question.trim(), decisionContext, people.map((p) => p.role));
       setQuestions(res.items.map((i) => i.prompt));
       setDraftNote(res.source === "ai" ? "Drafted for this question. Edit freely." : "A standard set of questions. Edit freely.");
     } catch (e) {
@@ -172,11 +235,17 @@ export function NewQuestion() {
   async function send() {
     setError("");
     if (!question.trim()) return setError("Write the question first.");
+    if (decisionContext.length > LIMITS.context) return setError("Shorten the supporting notes and context before continuing.");
     if (askPeople && people.length === 0) return setError("Choose at least one person to ask.");
     const prompts = (questions ?? []).map((q) => q.trim()).filter(Boolean);
     setSending(true);
     try {
-      const workspace = await ensureWorkspace(org).catch(() => null);
+      const workspace = workflow.id === "board"
+        ? await ensureWorkspace(org).catch(() => null)
+        : await ensureWorkspace(org);
+      if (workflow.id !== "board" && !workspace) {
+        throw new Error("The organisation workspace is unavailable. Retry before sending this decision.");
+      }
       const created = await api.create({
         mode,
         peopleWeight,
@@ -185,7 +254,7 @@ export function NewQuestion() {
         organisation: org.name.trim(),
         leadName: org.leadName.trim(),
         question: question.trim(),
-        context: context.trim(),
+        context: decisionContext,
         dueDate,
         questions: prompts,
         agents,
@@ -211,7 +280,7 @@ export function NewQuestion() {
   }
 
   return (
-    <WorkspaceShell title="Ask the board">
+    <WorkspaceShell title={workflow.id === "board" ? "Ask the board" : workflow.title}>
       {revisiting && (
         <p className="mb-6 rounded-md border border-border bg-card p-4 text-sm" data-testid="revisit-banner">
           <span className="font-semibold">Revisiting the decision of {new Date(revisiting.decidedAt).toLocaleDateString()}:</span> {revisiting.decision} (
@@ -277,7 +346,7 @@ export function NewQuestion() {
               maxLength={LIMITS.question}
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
-              placeholder="Should we open a second factory in the Midlands next year?"
+              placeholder={workflow.example}
               data-testid="input-question"
             />
           </div>
@@ -287,6 +356,30 @@ export function NewQuestion() {
             </Label>
             <Textarea id="q-context" rows={3} maxLength={LIMITS.context} value={context} onChange={(e) => setContext(e.target.value)} />
           </div>
+          {workflow.fields.length > 0 && (
+            <fieldset className="grid gap-4 rounded-md border border-border p-4 md:grid-cols-2">
+              <legend className="px-1 text-sm font-semibold">Supporting notes</legend>
+              {workflow.fields.map(([label, hint], index) => (
+                <div key={label} className="space-y-1.5">
+                  <Label htmlFor={`workflow-note-${index}`}>{label}</Label>
+                  <Textarea
+                    id={`workflow-note-${index}`}
+                    rows={2}
+                    maxLength={LIMITS.context}
+                    value={workflowNotes[label] ?? ""}
+                    placeholder={hint}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setWorkflowNotes((notes) => ({ ...notes, [label]: value }));
+                    }}
+                  />
+                </div>
+              ))}
+              <p className={`text-xs md:col-span-2 ${decisionContext.length > LIMITS.context ? "text-destructive" : "text-muted-foreground"}`}>
+                {decisionContext.length} of {LIMITS.context} characters used for the notes and context.
+              </p>
+            </fieldset>
+          )}
           <div className="max-w-xs space-y-1.5">
             <Label htmlFor="q-due" className="text-xs font-semibold uppercase tracking-[0.12em]">
               Reply by (optional)

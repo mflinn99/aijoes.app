@@ -95,7 +95,7 @@
     "vite": "^7.3.2",
     "vitest": "^5.0.3",
     "wouter": "^3.3.5",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "description": "Sentinel8 (formerly Sixonic) — the evolving board: six AI perspectives for the people who decide."
 }
