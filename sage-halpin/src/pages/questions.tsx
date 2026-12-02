@@ -240,7 +240,12 @@ export function NewQuestion() {
     const prompts = (questions ?? []).map((q) => q.trim()).filter(Boolean);
     setSending(true);
     try {
-      const workspace = await ensureWorkspace(org).catch(() => null);
+      const workspace = workflow.id === "board"
+        ? await ensureWorkspace(org).catch(() => null)
+        : await ensureWorkspace(org);
+      if (workflow.id !== "board" && !workspace) {
+        throw new Error("The organisation workspace is unavailable. Retry before sending this decision.");
+      }
       const created = await api.create({
         mode,
         peopleWeight,
