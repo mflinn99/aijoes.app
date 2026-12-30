@@ -1,3 +1,4 @@
+import { accountIfRequired } from "../session.js";
 import { Router, type Request, type Response } from "express";
 import {
   type PersonaId,
@@ -47,7 +48,7 @@ interface BoardroomRequest {
   board?: string;
 }
 
-router.post("/boardroom/chat", async (req, res) => {
+router.post("/boardroom/chat", accountIfRequired, async (req, res) => {
   const { topic, context, sessionHistory = [], mode = "full_board", personaId } = (req.body ?? {}) as BoardroomRequest;
 
   if (!isText(topic) || !topic.trim()) {
@@ -252,7 +253,7 @@ interface AnalysisRequest {
   board?: string;
 }
 
-router.post("/boardroom/analysis", async (req, res) => {
+router.post("/boardroom/analysis", accountIfRequired, async (req, res) => {
   const { challenge, calibration, feedbackRound = 0, feedbackComment = "" } = (req.body ?? {}) as AnalysisRequest;
   const ANALYSIS_SET = ANALYSIS_PERSONAS;
 

@@ -41,7 +41,7 @@ Status key:
 | 3.4.1–3.4.5 | Cookie Secure, HttpOnly, SameSite, `__Host-`, path | Met (test) | `auth.test.ts`; browser check `security-e2e` in production mode |
 | 3.5.2 | Static secrets not used for sessions | Met (review) | Random per-session ids; bearer tokens for capability links only |
 | 4.1.1 | Access control enforced on the server | Met (test) | `tenancy.test.ts`, `auth.test.ts` "keeps each account's workspace to itself" |
-| 4.1.3 | Least privilege | Partial | No roles; the workspace token holder has full rights (R-07) |
+| 4.1.3 | Least privilege | Partial | No roles; owned workspaces need the owner's session and token (`tenancy.test.ts`) |
 | 4.2.1 | Protection against IDOR | Met (test) | Another tenant's token gets 404 on every workspace route (`tenancy.test.ts`) |
 | 4.2.2 | Anti-CSRF | Met (test) | `auth.test.ts` "refuses a change from another site's origin", "…that isn't JSON" |
 | 4.3.1 | Admin interfaces use MFA | N/A | No admin interface in the app. The Azure management plane requires MFA (`IDENTITY.md`) |

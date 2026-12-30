@@ -6,7 +6,6 @@ import {
   ACCOUNT_DATA_MAX,
   PASSWORD_MAX,
   PASSWORD_MIN,
-  SESSION_COOKIE,
   accountRow,
   authConfigured,
   burnPasswordCheck,
@@ -27,7 +26,6 @@ import {
   recordSession,
   saveAccount,
   sealTotp,
-  sessionIsLive,
   signInLockedUntil,
   useRecoveryCode,
   useSecondFactor,
@@ -36,6 +34,8 @@ import {
   writeAccountData,
   type Account,
 } from "../auth.js";
+import { cookies, production, sessionCookieName, signedIn } from "../session.js";
+import { deleteOwnedRecords } from "../ownership.js";
 import { passwordProblem } from "../password-policy.js";
 import { matchTotp, newRecoveryCodes, newTotpSecret, otpauthUri } from "../second-factor.js";
 
@@ -51,20 +51,6 @@ router.use(["/auth", "/account"], (_req, res, next) => {
 
 /** Saved keys are the browser's own storage names for the account's workspace. */
 const DATA_KEY = /^[a-z0-9_]{1,80}$/;
-
-function cookies(req: Request): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const part of (req.get("cookie") ?? "").split(";")) {
-    const i = part.indexOf("=");
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
-  }
-  return out;
-}
-
-const production = () => process.env.NODE_ENV === "production";
-
-/** In production the cookie takes the __Host- prefix: HTTPS only, this host only, whole site. */
-export const sessionCookieName = () => (production() ? `__Host-${SESSION_COOKIE}` : SESSION_COOKIE);
 
 const cookieOptions = () => ({ httpOnly: true, sameSite: "lax" as const, secure: production(), path: "/" });
 
@@ -113,17 +99,14 @@ function sameSite(req: Request, res: Response, next: NextFunction) {
 
 async function requireAccount(req: Request, res: Response, next: NextFunction) {
   try {
-    const claim = readSession(cookies(req)[sessionCookieName()]);
-    const store = getStore();
-    const found = claim ? await findAccount(store, claim.k) : null;
-    const account = found && (await sessionIsLive(store, found, claim!.s)) ? found : null;
-    if (!account) {
-      if (claim) clearSession(res);
+    const who = await signedIn(req);
+    if (!who) {
+      if (cookies(req)[sessionCookieName()]) clearSession(res);
       res.status(401).json({ error: "Your session has ended. Please sign in again." });
       return;
     }
-    res.locals.account = account;
-    res.locals.sid = claim!.s;
+    res.locals.account = who.account;
+    res.locals.sid = who.sid;
     next();
   } catch (err) {
     next(err);
@@ -418,6 +401,7 @@ router.delete("/account", sameSite, requireAccount, async (req, res, next) => {
   try {
     const password = typeof req.body?.password === "string" ? req.body.password : "";
     if (!(await verifyPassword(password, account(res).passwordHash))) return res.status(401).json({ error: "That password is not correct." });
+    await deleteOwnedRecords(getStore(), account(res).id);
     await deleteAccount(getStore(), account(res));
     clearSession(res);
     res.json({ ok: true });

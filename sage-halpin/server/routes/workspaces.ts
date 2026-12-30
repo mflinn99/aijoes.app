@@ -21,6 +21,7 @@ import {
 } from "../../shared/board.js";
 import { AIBudgetError, AIRefusalError, complete } from "../ai.js";
 import { getStore } from "../store.js";
+import { SIGN_IN_FIRST, accountIfRequired, bearerToken, signedIn, withOwner } from "../session.js";
 import { checkFeedUrl, UnsafeUrlError } from "../net.js";
 import { scanWorkspace } from "../horizon.js";
 import {
@@ -89,11 +90,14 @@ const isAgent = (id: unknown): id is AgentId => typeof id === "string" && (AGENT
 
 async function requireWorkspace(req: Request, res: Response, next: NextFunction) {
   try {
-    const header = req.get("authorization") ?? "";
-    const token = header.startsWith("Bearer ") ? header.slice(7) : "";
-    const ws = await authorisedWorkspace(getStore(), String(req.params.id), token);
-    if (!ws) {
+    const found = await authorisedWorkspace(getStore(), String(req.params.id), bearerToken(req));
+    if (!found) {
       res.status(404).json({ error: "Workspace not found" });
+      return;
+    }
+    const ws = await withOwner(req, found, (claimed) => saveWorkspace(getStore(), claimed));
+    if (!ws) {
+      res.status(403).json({ error: SIGN_IN_FIRST });
       return;
     }
     res.locals.workspace = ws;
@@ -105,7 +109,7 @@ async function requireWorkspace(req: Request, res: Response, next: NextFunction)
 
 const ws = (res: Response) => res.locals.workspace as Workspace;
 
-function publicView({ adminTokenHash: _hidden, ...rest }: Workspace) {
+function publicView({ adminTokenHash: _hidden, ownerId: _owner, ...rest }: Workspace) {
   return rest;
 }
 
@@ -169,7 +173,7 @@ function applySettings(target: Workspace, body: Record<string, unknown>): string
 
 // ─── Workspace ──────────────────────────────────────────────────────────────
 
-router.post("/workspaces", async (req, res, next) => {
+router.post("/workspaces", accountIfRequired, async (req, res, next) => {
   try {
     const adminToken = newId(24);
     const workspace: Workspace = {
@@ -190,6 +194,8 @@ router.post("/workspaces", async (req, res, next) => {
     const error = applySettings(workspace, { name: undefined, ...(req.body ?? {}) });
     if (error) return bad(res, error);
     if (!workspace.name) return bad(res, "name required");
+    const owner = await signedIn(req);
+    if (owner) workspace.ownerId = owner.account.id;
     await saveWorkspace(getStore(), workspace);
     res.status(201).json({ id: workspace.id, adminToken, workspace: publicView(workspace) });
   } catch (err) {

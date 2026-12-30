@@ -22,7 +22,8 @@ import { AIBudgetError, AIRefusalError, complete } from "../ai.js";
 import { getStore, type Store } from "../store.js";
 import { emailProvider, escapeHtml, publicBaseUrl, sendEmail } from "../email.js";
 import { EMAIL_FOOTER_HTML, EMAIL_FOOTER_TEXT } from "../../shared/contact.js";
-import { addLesson, agentKnowledge, authorisedWorkspace, saveDecision, type DecisionRecord } from "../workspace.js";
+import { addLesson, agentKnowledge, authorisedWorkspace, saveDecision, saveWorkspace, type DecisionRecord } from "../workspace.js";
+import { SIGN_IN_FIRST, accountIfRequired, bearerToken, signedIn, withOwner } from "../session.js";
 import {
   deleteAllFiles,
   documentsBlock,
@@ -58,7 +59,7 @@ interface Invitee {
   permanent?: boolean;
 }
 
-interface Consultation {
+export interface Consultation {
   id: string;
   createdAt: string;
   expiresAt: string;
@@ -71,6 +72,8 @@ interface Consultation {
   questionnaire: QuestionnaireItem[];
   agents: AgentId[];
   adminTokenHash: string;
+  /** The account that owns it. When set, the lead's routes need that account's session as well as the token. */
+  ownerId?: string;
   invitees: Invitee[];
   /** Whose input the decision rests on, chosen by the chair. */
   mode: DecisionMode;
@@ -173,7 +176,7 @@ function aiFailure(req: Request, res: Response, err: unknown, message: string) {
   res.status(502).json({ error: message });
 }
 
-async function purge(store: Store, c: Consultation): Promise<void> {
+export async function purgeConsultation(store: Store, c: Consultation): Promise<void> {
   await deleteAllFiles(store, partition(c.id));
   for (const invitee of c.invitees) if (invitee.tokenHash) await store.remove(TOKENS, invitee.tokenHash);
   for (const { row } of await store.list(partition(c.id))) await store.remove(partition(c.id), row);
@@ -184,7 +187,7 @@ export async function sweepExpired(store: Store = getStore(), now = Date.now()):
   let removed = 0;
   for (const { value } of await store.listByRow<Consultation>(META)) {
     if (Date.parse(value.expiresAt) <= now) {
-      await purge(store, value);
+      await purgeConsultation(store, value);
       removed += 1;
     }
   }
@@ -196,7 +199,7 @@ async function loadConsultation(store: Store, id: string): Promise<Consultation 
   const c = await store.get<Consultation>(partition(id), META);
   if (!c) return null;
   if (Date.parse(c.expiresAt) <= Date.now()) {
-    await purge(store, c);
+    await purgeConsultation(store, c);
     return null;
   }
   return c;
@@ -206,8 +209,7 @@ async function loadConsultation(store: Store, id: string): Promise<Consultation 
 async function requireLead(req: Request, res: Response, next: NextFunction) {
   try {
     const c = await loadConsultation(getStore(), String(req.params.id));
-    const header = req.get("authorization") ?? "";
-    const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+    const token = bearerToken(req);
     const ok =
       c !== null &&
       token.length > 0 &&
@@ -217,7 +219,12 @@ async function requireLead(req: Request, res: Response, next: NextFunction) {
       res.status(404).json({ error: "Consultation not found" });
       return;
     }
-    res.locals.consultation = c;
+    const owned = await withOwner(req, c, (claimed) => getStore().put(partition(c.id), META, claimed));
+    if (!owned) {
+      res.status(403).json({ error: SIGN_IN_FIRST });
+      return;
+    }
+    res.locals.consultation = owned;
     next();
   } catch (err) {
     next(err);
@@ -406,7 +413,7 @@ function customItems(prompts: string[]): QuestionnaireItem[] {
   return prompts.map((prompt, i) => ({ id: `q${i + 1}`, type: "text", prompt, required: false }));
 }
 
-router.post("/consultations/questionnaire", async (req, res) => {
+router.post("/consultations/questionnaire", accountIfRequired, async (req, res) => {
   const body = (req.body ?? {}) as Record<string, unknown>;
   const question = text(body.question, LIMITS.question, { required: true });
   const context = text(body.context, LIMITS.context);
@@ -446,7 +453,7 @@ Return ONLY a JSON array of 3 to 5 question strings, each under 200 characters. 
 
 // ─── Lead: create, read, invite, close, delete ──────────────────────────────
 
-router.post("/consultations", async (req, res, next) => {
+router.post("/consultations", accountIfRequired, async (req, res, next) => {
   try {
     const body = (req.body ?? {}) as Record<string, unknown>;
     const organisation = text(body.organisation, LIMITS.organisation, { required: true });
@@ -491,7 +498,8 @@ router.post("/consultations", async (req, res, next) => {
     let workspaceId: string | null = null;
     if (body.workspace !== undefined && body.workspace !== null) {
       const link = body.workspace as Record<string, unknown>;
-      const ws = await authorisedWorkspace(getStore(), String(link?.id ?? ""), String(link?.token ?? ""));
+      const found = await authorisedWorkspace(getStore(), String(link?.id ?? ""), String(link?.token ?? ""));
+      const ws = found && (await withOwner(req, found, (claimed) => saveWorkspace(getStore(), claimed)));
       if (!ws) return bad(res, "workspace not found");
       workspaceId = ws.id;
     }
@@ -537,6 +545,8 @@ router.post("/consultations", async (req, res, next) => {
       shareWithPeople: mode === "collaborative" && body.shareWithPeople === true,
       workspaceId,
     };
+    const owner = await signedIn(req);
+    if (owner) consultation.ownerId = owner.account.id;
     await getStore().put(partition(id), META, consultation);
     res.status(201).json({ id, adminToken, expiresAt: consultation.expiresAt });
   } catch (err) {
@@ -640,7 +650,7 @@ router.post("/consultations/:id/close", requireLead, async (_req, res, next) => 
 
 router.delete("/consultations/:id", requireLead, async (_req, res, next) => {
   try {
-    await purge(getStore(), res.locals.consultation as Consultation);
+    await purgeConsultation(getStore(), res.locals.consultation as Consultation);
     res.status(204).end();
   } catch (err) {
     next(err);

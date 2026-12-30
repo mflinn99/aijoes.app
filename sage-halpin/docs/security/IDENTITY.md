@@ -58,4 +58,4 @@ The app has **no admin role or admin surface**, so "admin MFA" applies to the Az
 | Server-side authorisation | Every account route checks the session on the server; workspace routes check the hashed bearer token | "keeps each account's workspace to itself"; the workspace tests |
 | Cookie | `__Host-s8_session`, HttpOnly, Secure, SameSite=Lax, path / | Browser check (production mode) |
 
-**Not yet proven:** tenant isolation for workspaces and consultations beyond token possession (R-07). See `REMEDIATION-PLAN.md`.
+**Tenant isolation** for owned workspaces and board questions needs the account's session and the token, and is tested in `tests/tenancy.test.ts` (R-07).

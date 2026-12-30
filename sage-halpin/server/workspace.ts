@@ -42,6 +42,8 @@ export interface Workspace {
   id: string;
   createdAt: string;
   adminTokenHash: string;
+  /** The account that owns it. When set, opening it needs that account's session as well as the token. */
+  ownerId?: string;
   name: string;
   sector: string;
   profile: string;
