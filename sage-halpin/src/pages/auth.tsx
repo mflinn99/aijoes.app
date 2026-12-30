@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Mark } from "@/components/Mark";
 import { useAccount } from "@/components/AccountProvider";
-import { AccountError, signIn, signUp } from "@/lib/account";
+import { AccountError, recoverPassword, signIn, signInWithCode, signUp } from "@/lib/account";
 import { loadOrganisation, saveOrganisation } from "@/lib/organisation";
 
 // Create an account and sign in. Accounts keep the workspace saved on the
@@ -168,6 +168,7 @@ export function SignInPage() {
   const [, setLocation] = useLocation();
   const search = useSearch();
   const { busy, error, fields, setFields, run } = useAuthForm();
+  const [ticket, setTicket] = useState<string | null>(null);
   // Returning to an unfinished setup: back to Your board, where Getting started picks up.
   const next = safeNext(search, account && !hasContactDetails(loadOrganisation()) ? "/organisation" : "/dashboard");
 
@@ -184,7 +185,43 @@ export function SignInPage() {
     if (!email) local.email = "Enter your email address.";
     if (!password) local.password = "Enter your password.";
     if (Object.keys(local).length) return setFields(local);
-    void run(async () => setAccount(await signIn(email, password)));
+    void run(async () => {
+      const result = await signIn(email, password);
+      if ("ticket" in result) setTicket(result.ticket);
+      else setAccount(result.account);
+    });
+  }
+
+  function submitCode(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const code = String(new FormData(e.currentTarget).get("code") ?? "").trim();
+    if (!code) return setFields({ code: "Enter your code." });
+    void run(async () => setAccount(await signInWithCode(ticket!, code)));
+  }
+
+  if (ticket) {
+    return (
+      <Frame
+        title="Enter your code"
+        intro="Open your authenticator app and enter the 6-digit code for Sentinel8."
+        footer={<>Lost your phone? Enter one of your recovery codes instead. Each one works once.</>}
+      >
+        <form onSubmit={submitCode} noValidate className="space-y-5" data-testid="form-signin-code">
+          <Field id="code" name="code" label="Code" autoComplete="one-time-code" autoCapitalize="characters" spellCheck={false} maxLength={40} autoFocus error={fields.code} disabled={busy} />
+          {error && (
+            <p role="alert" className="text-sm font-semibold text-destructive" data-testid="auth-error">
+              {error}
+            </p>
+          )}
+          <Button type="submit" className="h-11 w-full" disabled={busy} data-testid="button-signin-code">
+            {busy ? "Checking…" : "Sign in"}
+          </Button>
+          <button type="button" className="text-sm underline" onClick={() => { setTicket(null); setFields({}); }}>
+            Use a different account
+          </button>
+        </form>
+      </Frame>
+    );
   }
 
   return (
@@ -198,11 +235,9 @@ export function SignInPage() {
             Create an account
           </Link>
           <span className="mt-3 block">
-            Forgotten your password? Email{" "}
-            <a href="mailto:customer@sentinel8.ai" className="underline">
-              customer@sentinel8.ai
-            </a>{" "}
-            and we'll help you back in.
+            <Link href="/recover" className="underline">
+              Forgotten your password?
+            </Link>
           </span>
         </>
       }
@@ -219,6 +254,64 @@ export function SignInPage() {
           {busy ? "Signing in…" : "Sign in"}
         </Button>
       </form>
+    </Frame>
+  );
+}
+
+export function RecoverPage() {
+  const { busy, error, fields, setFields, run } = useAuthForm();
+  const [done, setDone] = useState(false);
+
+  function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    const email = String(form.get("email") ?? "").trim();
+    const code = String(form.get("code") ?? "").trim();
+    const password = String(form.get("password") ?? "");
+    const local: Record<string, string> = {};
+    if (!email) local.email = "Enter your email address.";
+    if (!code) local.code = "Enter a recovery code.";
+    if (password.length < PASSWORD_MIN) local.newPassword = `Use at least ${PASSWORD_MIN} characters.`;
+    if (Object.keys(local).length) return setFields(local);
+    void run(async () => {
+      await recoverPassword(email, code, password);
+      setDone(true);
+    });
+  }
+
+  return (
+    <Frame
+      title={done ? "Password changed" : "Set a new password"}
+      intro={done ? "You've been signed out everywhere. That recovery code can't be used again." : "Use one of the recovery codes you saved from Sign-in and security."}
+      footer={
+        <>
+          No recovery codes? Email{" "}
+          <a href="mailto:customer@sentinel8.ai" className="underline">
+            customer@sentinel8.ai
+          </a>
+          .
+        </>
+      }
+    >
+      {done ? (
+        <Button asChild className="h-11 w-full">
+          <Link href="/signin">Sign in</Link>
+        </Button>
+      ) : (
+        <form onSubmit={submit} noValidate className="space-y-5" data-testid="form-recover">
+          <Field id="email" name="email" type="email" label="Email" autoComplete="email" maxLength={254} error={fields.email} disabled={busy} />
+          <Field id="code" name="code" label="Recovery code" hint="16 letters and numbers, like ABCD-EFGH-2345-JKLM." autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={40} error={fields.code} disabled={busy} />
+          <Field id="password" name="password" type="password" label="New password" hint={`At least ${PASSWORD_MIN} characters.`} autoComplete="new-password" maxLength={200} error={fields.newPassword} disabled={busy} />
+          {error && (
+            <p role="alert" className="text-sm font-semibold text-destructive" data-testid="auth-error">
+              {error}
+            </p>
+          )}
+          <Button type="submit" className="h-11 w-full" disabled={busy}>
+            {busy ? "Changing…" : "Change password"}
+          </Button>
+        </form>
+      )}
     </Frame>
   );
 }

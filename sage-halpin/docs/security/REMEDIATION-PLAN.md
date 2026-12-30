@@ -25,7 +25,7 @@ authority over an account; no code change can resolve them.
 | --- | --- | --- | --- |
 | 11 | Azure tenant and subscription; deploy `infra/azure` nonprod, then prod; run the post-deploy checks | R-09 | Customer + Engineering |
 | 12 | Switch the deploy job from the legacy Container Apps script (`infra/deploy.sh`) to `infra/azure` (App Service), keeping build once and promote | R-09 | Engineering |
-| 13 | MFA and recovery: Entra External ID (recommended), or TOTP plus email reset | R-05/R-06 | Engineering |
+| 13 | MFA and recovery. **Part done** (30 December 2026): optional TOTP and recovery codes. Remaining: Entra External ID (recommended), or require TOTP and add email reset | R-05/R-06 | Engineering |
 | 14 | Require an account to create workspaces and consultations; bind them to the account on the server; token rotation | R-04/R-07 | Engineering |
 | 15 | Security event audit log (sign-in, failures, password change, sign out everywhere, account deletion) to App Insights, with no personal data beyond the account id | T8 | Engineering |
 | 16 | DPIA, privacy notice, AI provider terms | R-08 | Customer |
@@ -41,5 +41,5 @@ authority over an account; no code change can resolve them.
 | 21 | Idle session timeout; a list of active sessions |
 | 22 | PostgreSQL Entra token authentication (no password) |
 | 23 | Base images pinned by digest; build provenance attestations |
-| 24 | `Cache-Control: no-store` on all API responses |
+| 24 | **Done** (30 December 2026): `Cache-Control: no-store` on all API responses |
 | 25 | Self-hosted fonts; drop Google Fonts from the CSP |

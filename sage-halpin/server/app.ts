@@ -67,6 +67,12 @@ export function createApp({ publicDir = path.resolve(process.cwd(), "dist/public
     });
   }
 
+  // Answers can hold personal data, session state or recovery codes: never cached.
+  app.use("/api", (_req, res, next) => {
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
+
   // Public liveness. The website reads it (any origin may) to check the
   // platform is really there, and accepting accounts, before it sends people
   // to sign up; anything else at that address (a 404 page, a parked domain)
@@ -100,7 +106,10 @@ export function createApp({ publicDir = path.resolve(process.cwd(), "dist/public
 
   // Accounts: slow down password guessing per IP.
   const authMessage = "Too many sign-in attempts. Please wait a few minutes and try again.";
-  app.use(["/api/auth/signin", "/api/auth/signup", "/api/auth/password"], rateLimit({ windowMs, max: limitFromEnv("RATE_LIMIT_AUTH_PER_10_MIN", 10), message: authMessage }));
+  const authLimit = () => rateLimit({ windowMs, max: limitFromEnv("RATE_LIMIT_AUTH_PER_10_MIN", 10), message: authMessage });
+  app.use([/^\/api\/auth\/signin\/?$/, "/api/auth/signup", "/api/auth/password"], authLimit());
+  // Second steps are counted apart, so signing in with a code doesn't use up two password attempts.
+  app.use(["/api/auth/signin/code", "/api/auth/recover", "/api/auth/recovery-codes", "/api/auth/two-step"], authLimit());
   app.use("/api/account", rateLimit({ windowMs, max: limitFromEnv("RATE_LIMIT_ACCOUNT_PER_10_MIN", 240), message: authMessage }));
   app.use("/api", auth);
   app.use("/api", boardroom);

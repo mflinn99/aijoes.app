@@ -30,8 +30,8 @@ Status key:
 | 2.2.1 | Anti-automation (lockout or throttling) | Met (test) | Per-IP and per-account; `auth.test.ts` "locks sign-in…", "rate-limits…" |
 | 2.2.3 | Notify the user after credential changes | Not met | Needs email (ACS sender domain unverified) |
 | 2.4.1 | Passwords stored with an approved KDF and salt | Met (test) | scrypt N=16384, 16-byte salt; `auth.test.ts` "hashes passwords…" |
-| 2.5.x | Credential recovery | Not met | No recovery flow (R-06) |
-| 2.7/2.8 | Out-of-band and one-time verifiers (MFA) | Not met | R-05; `IDENTITY.md` options |
+| 2.5.x | Credential recovery | Partial | Single-use recovery codes (`two-step.test.ts`); no email recovery (R-06) |
+| 2.7/2.8 | Out-of-band and one-time verifiers (MFA) | Partial | Optional TOTP, single use, sealed at rest (`two-step.test.ts`); not enforced (R-05) |
 | 3.2.1 | New session token on authentication | Met (test) | `startSession` on sign-up, sign-in and password change |
 | 3.2.2 | Session tokens with ≥ 64 bits of entropy | Met (review) | 256-bit session id, HMAC-signed |
 | 3.3.1 | Logout invalidates the session on the server | Met (test) | "ends the session on the server, so a copied cookie stops working" |

@@ -18,6 +18,8 @@ export interface Account {
   email: string;
   name: string;
   createdAt: string;
+  twoStep: boolean;
+  recoveryCodesLeft: number;
 }
 
 export class AccountError extends Error {
@@ -220,11 +222,29 @@ export async function signUp(name: string, email: string, password: string): Pro
   return account;
 }
 
-export async function signIn(email: string, password: string): Promise<Account> {
-  const { account } = await call<{ account: Account }>("/auth/signin", { method: "POST", body: JSON.stringify({ email, password }) });
+const post = <T>(path: string, body: object) => call<T>(path, { method: "POST", body: JSON.stringify(body) });
+
+/** Signs in, or returns a ticket to present with the code when two-step sign-in is on. */
+export async function signIn(email: string, password: string): Promise<{ account: Account } | { ticket: string }> {
+  const res = await post<{ account?: Account; ticket?: string }>("/auth/signin", { email, password });
+  if (res.ticket) return { ticket: res.ticket };
+  await activate(res.account!);
+  return { account: res.account! };
+}
+
+export async function signInWithCode(ticket: string, code: string): Promise<Account> {
+  const { account } = await post<{ account: Account }>("/auth/signin/code", { ticket, code });
   await activate(account);
   return account;
 }
+
+/** Sets a new password with a recovery code. It doesn't sign in. */
+export const recoverPassword = (email: string, code: string, newPassword: string) => post<{ ok: true }>("/auth/recover", { email, code, newPassword });
+
+export const startTwoStep = (password: string) => post<{ secret: string; uri: string }>("/auth/two-step/start", { password });
+export const confirmTwoStep = (code: string) => post<{ account: Account; recoveryCodes: string[] }>("/auth/two-step/confirm", { code });
+export const turnOffTwoStep = (password: string, code: string) => post<{ account: Account }>("/auth/two-step/off", { password, code });
+export const newRecoveryCodes = (password: string, code: string) => post<{ account: Account; recoveryCodes: string[] }>("/auth/recovery-codes", { password, code });
 
 /** Saves, signs out, and removes the account's copy from this browser. */
 export async function signOut({ everywhere = false } = {}): Promise<void> {

@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Section } from "@/components/WorkspaceShell";
 import { useAccount } from "@/components/AccountProvider";
+import { TwoStep } from "@/components/TwoStep";
 import { AccountError, changePassword } from "@/lib/account";
 
 // Change password (needs the current one) and sign out on every device.
@@ -62,6 +63,7 @@ export function AccountSecurity() {
           </p>
         )}
       </form>
+      <TwoStep />
       <div className="mt-6 max-w-3xl">
         <p className="text-sm text-muted-foreground">Lost a device, or signed in somewhere you shouldn't stay signed in? End every session, this one included.</p>
         <Button

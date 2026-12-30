@@ -8,7 +8,7 @@ Scope: the Sentinel8 platform (app, API, data, AI calls, horizon scanner), its A
 
 | # | STRIDE | Threat | Mitigation in place | Gap or action | Ref |
 | --- | --- | --- | --- | --- | --- |
-| T1 | Spoofing | Credential stuffing or guessing on sign-in | scrypt; per-IP and per-account lockout; same answer for an unknown email; common-password denylist | MFA (R-05); WAF rate rule at the edge | ASVS 2.2.1 |
+| T1 | Spoofing | Credential stuffing or guessing on sign-in | scrypt; per-IP and per-account lockout; same answer for an unknown email; common-password denylist | Optional two-step sign-in (built); require it (R-05); WAF rate rule at the edge | ASVS 2.2.1 |
 | T2 | Spoofing | Session theft or replay | HttpOnly, Secure, `__Host-` cookie; server-side revocation; 14-day absolute expiry; sign out everywhere | Idle timeout not implemented (absolute only) | 3.3.x |
 | T3 | Spoofing | Forged request from another site (CSRF) | JSON-only bodies plus an Origin check on every state-changing account route; SameSite=Lax; bearer tokens (not cookies) on workspace routes | — | 4.2.2 |
 | T4 | Spoofing | A leaked questionnaire or workspace link is used by someone else | Tokens are random (≥ 128 bits), stored hashed and compared in constant time; redacted from logs; `Referrer-Policy: no-referrer` on `/respond` | Bind workspaces to accounts (R-07); token rotation | 3.5.x |

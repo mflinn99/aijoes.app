@@ -15,7 +15,7 @@ import HorizonPage from "@/pages/horizon";
 import CheckpointPage from "@/pages/checkpoint";
 import DocumentsPage from "@/pages/documents";
 import NotFound from "@/pages/not-found";
-import { SignInPage, SignUpPage } from "@/pages/auth";
+import { RecoverPage, SignInPage, SignUpPage } from "@/pages/auth";
 import { AccountProvider } from "@/components/AccountProvider";
 import { PageDownloadButton, PageDownloadProvider } from "@/components/PageDownload";
 
@@ -35,13 +35,14 @@ function Router() {
       <Route path="/questions/:id" component={QuestionRoom} />
       <Route path="/respond/:token" component={Respond} />
       <Route path="/signin" component={SignInPage} />
+      <Route path="/recover" component={RecoverPage} />
       <Route path="/signup" component={SignUpPage} />
       <Route path="/agents" component={AgentsPage} />
       <Route path="/horizon" component={HorizonPage} />
       <Route path="/checkpoint" component={CheckpointPage} />
       <Route path="/documents" component={DocumentsPage} />
       <Route path="/reset-password">
-        <Redirect to="/" />
+        <Redirect to="/recover" />
       </Route>
       <Route component={NotFound} />
     </Switch>

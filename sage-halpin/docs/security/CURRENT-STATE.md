@@ -55,7 +55,7 @@ Backups: the Replit database's backups are **unverified**. Azure Table Storage h
 - **People:** email and password accounts (scrypt N=16384; minimum 12 characters; common-password and own-details checks). Sessions use a signed cookie plus a server record (`__Host-s8_session`, HttpOnly, Secure, SameSite=Lax), last 14 days, and can be revoked. Per-IP and per-account sign-in throttling. Password change needs the current password. Sign out everywhere.
 - **No roles and no admin surface.** Every account is equal. There is no operator console, so there is no admin MFA to enforce in the app.
 - **Tenancy** is by capability tokens. Each workspace and consultation has a random admin token (stored hashed and checked in constant time), presented as a bearer token. Invitees get one token each. An account "owns" a workspace only because the token sits in its encrypted saved data. Workspaces and consultations **can be created without an account**. A route that bound workspaces to accounts on the server would make the isolation provable; see R-07.
-- **No MFA, and no self-service account recovery** (a forgotten password cannot be reset). See R-05 and R-06.
+- **Two-step sign-in (added 30 December 2026, optional per account):** an authenticator app code (TOTP) after the password, with ten single-use recovery codes. A recovery code also resets a forgotten password; it never signs anyone in by itself. Someone with no recovery codes still can't reset their password without help. See R-05 and R-06.
 
 ## 5. Current-state diagram
 

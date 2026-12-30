@@ -36,11 +36,13 @@
 
 | Option | What it gives | Cost and effort | Recommendation |
 | --- | --- | --- | --- |
-| **A. Keep the built-in accounts (as hardened in this review)** | Email + password (scrypt), revocable sessions, per-account lockout, common-password checks, password change with re-authentication, sign-out everywhere | Built. **Missing:** MFA and self-service recovery | Acceptable for a closed pilot with no high-risk data |
+| **A. Keep the built-in accounts (as hardened in this review)** | Email + password (scrypt), revocable sessions, per-account lockout, common-password checks, password change with re-authentication, sign-out everywhere | Built, now with optional TOTP and recovery codes (30 December 2026). **Missing:** enforced or phishing-resistant MFA, and email recovery | Acceptable for pilots |
 | **B. Microsoft Entra External ID (customer tenant)** | Hosted sign-up and sign-in, email OTP or passwordless, MFA (email OTP, SMS, TOTP), self-service password reset, risk-based Conditional Access, social IdPs, session revocation through Graph | Free for the first 50,000 monthly active users (pricing **unverified**, check before committing). Effort: add OIDC to the server (authorisation code + PKCE), map `oid` to an account, migrate existing accounts (users verify by email on first sign-in) | **Recommended for general availability.** It closes R-05 and R-06 without building MFA and recovery ourselves |
 | **C. Add TOTP/WebAuthn and an email reset to A** | MFA and recovery in-house | Build and maintain the security-critical flows ourselves; email deliverability depends on ACS and DNS | Only if External ID is ruled out |
 
 The app has **no admin role or admin surface**, so "admin MFA" applies to the Azure operators (above) only. If an operator console is ever added, it must sit behind Entra ID with phishing-resistant MFA, not the customer accounts.
+
+**Interim step, 30 December 2026:** the TOTP part of option C was added to option A, with recovery codes instead of email. It needs no tenant, email domain or spending, so pilots don't have to wait. Option B is still the recommendation for general availability, and nothing here makes that move harder.
 
 ## Customer authentication controls (built-in accounts, verified by tests)
 
@@ -50,6 +52,8 @@ The app has **no admin role or admin surface**, so "admin MFA" applies to the Az
 | Sign out everywhere | `POST /api/auth/signout-everywhere` | "signs out everywhere" |
 | Re-authentication for sensitive changes | Password change and account deletion need the current password | "changes the password only with the current one…", "deletes the account…" |
 | Throttling | Per IP (10 per 10 minutes) and per account (lock for 15 minutes after 10 failures) | "rate-limits repeated sign-in attempts", "locks sign-in for an account…" |
+| Two-step sign-in: codes work once, allow 30 seconds of drift, and count towards the account lock; the secret is encrypted at rest | `server/second-factor.ts`, `useSecondFactor` in `server/auth.ts` | `tests/two-step.test.ts` (RFC 6238 vectors, reuse, simultaneous use, lockout) |
+| Recovery codes: 80 random bits, stored hashed, single use | `newRecoveryCodes`, `POST /api/auth/recover` | `tests/two-step.test.ts` "a forgotten password" |
 | Same answer for an unknown email and a wrong password | `burnPasswordCheck` | "gives the same answer for a wrong password and an unknown email" |
 | Server-side authorisation | Every account route checks the session on the server; workspace routes check the hashed bearer token | "keeps each account's workspace to itself"; the workspace tests |
 | Cookie | `__Host-s8_session`, HttpOnly, Secure, SameSite=Lax, path / | Browser check (production mode) |

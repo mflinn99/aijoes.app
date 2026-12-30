@@ -1,6 +1,7 @@
 import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import type { Store } from "./store.js";
+import { hashRecoveryCode, looksLikeRecoveryCode, matchTotp } from "./second-factor.js";
 
 // Accounts: an email and password per person, a signed session cookie, and the
 // account's saved workspace (the organisation, its people and the links to its
@@ -25,6 +26,12 @@ export interface Account {
   name: string;
   passwordHash: string;
   createdAt: string;
+  /** Two-step sign-in, when it is on. `sealed` is the authenticator secret, encrypted; `lastStep` stops a code being reused. */
+  mfa?: { sealed: string; lastStep: number; since: string };
+  /** An authenticator being set up, until its first code is confirmed. */
+  mfaPending?: { sealed: string; expiresAt: number };
+  /** Hashes of the unused recovery codes. */
+  recovery?: string[];
 }
 
 export class AuthConfigError extends Error {}
@@ -194,18 +201,97 @@ export async function clearFailedSignIns(store: Store, email: string): Promise<v
 
 // ─── Saved workspace data, encrypted at rest ────────────────────────────────
 
-function encrypt(text: string): string {
+function encrypt(text: string, purpose = "account-data"): string {
   const iv = randomBytes(12);
-  const cipher = createCipheriv("aes-256-gcm", key("account-data"), iv);
+  const cipher = createCipheriv("aes-256-gcm", key(purpose), iv);
   const body = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
   return [iv, cipher.getAuthTag(), body].map((b) => b.toString("base64url")).join(".");
 }
 
-function decrypt(sealed: string): string {
+function decrypt(sealed: string, purpose = "account-data"): string {
   const [iv, tag, body] = sealed.split(".").map((p) => Buffer.from(p, "base64url"));
-  const decipher = createDecipheriv("aes-256-gcm", key("account-data"), iv);
+  const decipher = createDecipheriv("aes-256-gcm", key(purpose), iv);
   decipher.setAuthTag(tag);
   return Buffer.concat([decipher.update(body), decipher.final()]).toString("utf8");
+}
+
+// ─── Two-step sign-in ───────────────────────────────────────────────────────
+
+export const sealTotp = (secret: string) => encrypt(secret, "totp");
+
+/** Null when it was sealed under an earlier SESSION_SECRET; recovery codes still work then. */
+export function openTotp(sealed: string): string | null {
+  try {
+    return decrypt(sealed, "totp");
+  } catch {
+    return null;
+  }
+}
+
+const TICKET_MS = 5 * 60 * 1000;
+const fingerprint = (account: Account) => createHash("sha256").update(account.passwordHash).digest("base64url").slice(0, 16);
+
+/**
+ * Proof that the password step was passed, good for five minutes. It is not a
+ * session: it is signed with its own key, and stops working if the password changes.
+ */
+export function createTicket(account: Account, now = Date.now()): string {
+  const payload = Buffer.from(JSON.stringify({ k: accountRow(account.email), f: fingerprint(account), exp: now + TICKET_MS })).toString("base64url");
+  return `${payload}.${createHmac("sha256", key("mfa-ticket")).update(payload).digest("base64url")}`;
+}
+
+export async function readTicket(store: Store, ticket: string, now = Date.now()): Promise<Account | null> {
+  const [payload, sig] = ticket.split(".");
+  if (!payload || !sig) return null;
+  const expected = Buffer.from(createHmac("sha256", key("mfa-ticket")).update(payload).digest("base64url"));
+  const given = Buffer.from(sig);
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return null;
+  try {
+    const { k, f, exp } = JSON.parse(Buffer.from(payload, "base64url").toString()) as { k: string; f: string; exp: number };
+    if (!(exp > now)) return null;
+    const account = await store.get<Account>(ACCOUNTS, k);
+    return account && fingerprint(account) === f ? account : null;
+  } catch {
+    return null;
+  }
+}
+
+// One change at a time per account in this process, so the same code sent twice
+// at once can't be accepted twice. (The app runs as a single instance.)
+const queues = new Map<string, Promise<unknown>>();
+export async function withAccountLock<T>(rowKey: string, fn: () => Promise<T>): Promise<T> {
+  const before = queues.get(rowKey) ?? Promise.resolve();
+  const run = before.then(fn, fn);
+  const settled = run.catch(() => undefined);
+  queues.set(rowKey, settled);
+  try {
+    return await run;
+  } finally {
+    if (queues.get(rowKey) === settled) queues.delete(rowKey);
+  }
+}
+
+/** Uses up one recovery code on the (freshly read) account and saves it. False if it isn't one of theirs. */
+export async function useRecoveryCode(store: Store, account: Account, code: string): Promise<boolean> {
+  if (!looksLikeRecoveryCode(code)) return false;
+  const hash = hashRecoveryCode(code);
+  if (!account.recovery?.includes(hash)) return false;
+  account.recovery = account.recovery.filter((h) => h !== hash);
+  await saveAccount(store, account);
+  return true;
+}
+
+/** Accepts an authenticator code or a recovery code, once. Call inside withAccountLock with a fresh account. */
+export async function useSecondFactor(store: Store, account: Account, code: string, now = Date.now()): Promise<"app" | "recovery" | null> {
+  if (!account.mfa) return null;
+  const secret = openTotp(account.mfa.sealed);
+  const step = secret ? matchTotp(secret, code.replace(/\s/g, ""), account.mfa.lastStep, now) : null;
+  if (step !== null) {
+    account.mfa.lastStep = step;
+    await saveAccount(store, account);
+    return "app";
+  }
+  return (await useRecoveryCode(store, account, code)) ? "recovery" : null;
 }
 
 // ─── Storage ────────────────────────────────────────────────────────────────

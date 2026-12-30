@@ -186,7 +186,7 @@ describe("developing and educating agents", () => {
     await request(app).post(`/api/workspaces/${wsId}/agents/grimm/lessons`).set(bearer(wsToken)).send({ kind: "fact", text: "Our bank covenant is 2x EBITDA." }).expect(201);
     await request(app).post(`/api/workspaces/${wsId}/agents/grimm/study`).set(bearer(wsToken)).send({ title: "Doc", text: "Material." }).expect(200);
     await request(app).put(`/api/workspaces/${wsId}`).set(bearer(wsToken)).send({ feeds: [{ url: "https://news.example.com/rss", label: "News" }] }).expect(200);
-    await scanWorkspace(getStore(), (await loadWorkspace(getStore(), wsId))!, async () => RSS);
+    await scanWorkspace(getStore(), (await loadWorkspace(getStore(), wsId))!, async () => recentRss());
 
     const { id, admin } = await question(app, { wsId, wsToken });
     const seen: CompletionRequest[] = [];
@@ -263,6 +263,9 @@ const RSS = `<?xml version="1.0"?><rss><channel>
 <item><title><![CDATA[Bank rate held at 4%]]></title><link>https://news.example.com/rates</link><pubDate>Mon, 28 Sep 2026 09:00:00 GMT</pubDate><description>The &amp; committee voted 6&#8211;3.</description></item>
 <item><title>New export controls on sensors</title><link>https://news.example.com/export</link><pubDate>Tue, 29 Sep 2026 09:00:00 GMT</pubDate><description><![CDATA[<p>Rules apply from January.</p>]]></description></item>
 </channel></rss>`;
+
+/** The same feed, published this week. Agents only see signals from the last 90 days, so a fixed date would age out. */
+const recentRss = () => RSS.replace(/<pubDate>[^<]+/g, `<pubDate>${new Date(Date.now() - 2 * 864e5).toUTCString()}`);
 
 const ATOM = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Skills levy reform</title><link rel="alternate" href="https://gov.example.com/levy"/><updated>2026-09-27T10:00:00Z</updated><summary>Changes to apprenticeships.</summary></entry></feed>`;
 
