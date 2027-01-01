@@ -86,6 +86,13 @@ export function rememberConsultation(entry: SavedConsultation) {
   saveIndex([entry, ...savedConsultations().filter((c) => c.id !== entry.id)]);
 }
 
+/** Puts new access keys on the saved questions, and returns how many had none. */
+export function applyConsultationKeys(keys: Record<string, string>): number {
+  const list = savedConsultations();
+  saveIndex(list.map((c) => (keys[c.id] ? { ...c, adminToken: keys[c.id] } : c)));
+  return list.filter((c) => !keys[c.id]).length;
+}
+
 export function forgetConsultation(id: string) {
   saveIndex(savedConsultations().filter((c) => c.id !== id));
   const links = savedLinks();

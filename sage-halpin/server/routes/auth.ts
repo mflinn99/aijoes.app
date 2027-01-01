@@ -35,7 +35,8 @@ import {
   type Account,
 } from "../auth.js";
 import { cookies, production, sessionCookieName, signedIn } from "../session.js";
-import { deleteOwnedRecords } from "../ownership.js";
+import { securityEvent } from "../audit.js";
+import { deleteOwnedRecords, replaceOwnedKeys } from "../ownership.js";
 import { passwordProblem } from "../password-policy.js";
 import { matchTotp, newRecoveryCodes, newTotpSecret, otpauthUri } from "../second-factor.js";
 
@@ -149,6 +150,7 @@ router.post("/auth/signup", sameSite, async (req, res, next) => {
     };
     await saveAccount(store, created);
     await startSession(res, created);
+    securityEvent(req, "account_created", created.id);
     res.status(201).json({ account: publicAccount(created) });
   } catch (err) {
     next(err);
@@ -164,12 +166,14 @@ router.post("/auth/signin", sameSite, async (req, res, next) => {
     const password = typeof req.body?.password === "string" ? req.body.password.slice(0, PASSWORD_MAX) : "";
     if (email && (await signInLockedUntil(store, email))) {
       await burnPasswordCheck(password); // same timing as a real attempt
+      securityEvent(req, "sign_in_locked", (await findAccount(store, accountRow(email)))?.id ?? null);
       return res.status(429).json({ error: LOCKED });
     }
     const found = email ? await findAccount(store, accountRow(email)) : null;
     const ok = found ? await verifyPassword(password, found.passwordHash) : (await burnPasswordCheck(password), false);
     if (!found || !ok) {
       if (email) await recordFailedSignIn(store, email);
+      securityEvent(req, "sign_in_failed", found?.id ?? null);
       return res.status(401).json({ error: "That email and password don't match an account." });
     }
     if (found.mfa) {
@@ -179,6 +183,7 @@ router.post("/auth/signin", sameSite, async (req, res, next) => {
     }
     await clearFailedSignIns(store, email);
     await startSession(res, found);
+    securityEvent(req, "signed_in", found.id, { method: "password" });
     res.json({ account: publicAccount(found) });
   } catch (err) {
     next(err);
@@ -201,10 +206,12 @@ router.post("/auth/signin/code", sameSite, async (req, res, next) => {
       const used = me && (await useSecondFactor(store, me, code(req)));
       if (!me || !used) {
         await recordFailedSignIn(store, ticketed.email);
+        securityEvent(req, "second_step_failed", me?.id ?? null);
         return res.status(401).json(WRONG_CODE);
       }
       await clearFailedSignIns(store, me.email);
       await startSession(res, me);
+      securityEvent(req, "signed_in", me.id, { method: used === "recovery" ? "recovery" : "app" });
       res.json({ account: publicAccount(me), usedRecoveryCode: used === "recovery" });
     });
   } catch (err) {
@@ -232,11 +239,13 @@ router.post("/auth/recover", sameSite, async (req, res, next) => {
       const me = await findAccount(store, row);
       if (!me || !(await useRecoveryCode(store, me, code(req)))) {
         await recordFailedSignIn(store, email);
+        securityEvent(req, "password_recovery_failed", me?.id ?? null);
         return res.status(401).json({ error: "That email and recovery code don't match an account, or the code has been used." });
       }
       await saveAccount(store, { ...me, passwordHash });
       await endAllSessions(store, me);
       await clearFailedSignIns(store, email);
+      securityEvent(req, "password_recovered", me.id);
       res.json({ ok: true });
     });
   } catch (err) {
@@ -257,10 +266,12 @@ function securityChange(needsCode: boolean, fn: (me: Account, req: Request, res:
         const password = typeof req.body?.password === "string" ? req.body.password.slice(0, PASSWORD_MAX) : "";
         if (!(await verifyPassword(password, me.passwordHash))) {
           await recordFailedSignIn(store, me.email);
+          securityEvent(req, "password_check_failed", me.id);
           return res.status(403).json({ error: "That password is not correct.", fields: { password: "Not correct." } });
         }
         if (needsCode && me.mfa && !(await useSecondFactor(store, me, code(req)))) {
           await recordFailedSignIn(store, me.email);
+          securityEvent(req, "second_step_failed", me.id);
           return res.status(403).json(WRONG_CODE);
         }
         await fn(me, req, res);
@@ -297,6 +308,7 @@ router.post("/auth/two-step/confirm", sameSite, requireAccount, async (req, res,
       const updated: Account = { ...rest, mfa: { sealed: sealTotp(pending), lastStep: step, since: new Date().toISOString() }, recovery: hashes };
       await saveAccount(store, updated);
       await endAllSessions(store, updated, res.locals.sid as string);
+      securityEvent(req, "two_step_on", me.id);
       res.json({ account: publicAccount(updated), recoveryCodes: codes });
     });
   } catch (err) {
@@ -304,17 +316,19 @@ router.post("/auth/two-step/confirm", sameSite, requireAccount, async (req, res,
   }
 });
 
-router.post("/auth/two-step/off", sameSite, requireAccount, securityChange(true, async (me, _req, res) => {
+router.post("/auth/two-step/off", sameSite, requireAccount, securityChange(true, async (me, req, res) => {
   const { mfa: _off, mfaPending: _pending, ...rest } = me;
   await saveAccount(getStore(), rest);
+  securityEvent(req, "two_step_off", me.id);
   res.json({ account: publicAccount(rest) });
 }));
 
 /** A fresh set of recovery codes; the old ones stop working. Useful without two-step too: they reset a forgotten password. */
-router.post("/auth/recovery-codes", sameSite, requireAccount, securityChange(true, async (me, _req, res) => {
+router.post("/auth/recovery-codes", sameSite, requireAccount, securityChange(true, async (me, req, res) => {
   const { codes, hashes } = newRecoveryCodes();
   const updated: Account = { ...me, recovery: hashes };
   await saveAccount(getStore(), updated);
+  securityEvent(req, "recovery_codes_replaced", me.id);
   res.json({ account: publicAccount(updated), recoveryCodes: codes });
 }));
 
@@ -323,7 +337,10 @@ router.post("/auth/signout", sameSite, async (req, res, next) => {
     // End the server record too, so a copied cookie stops working.
     const claim = readSession(cookies(req)[sessionCookieName()]);
     const found = claim ? await findAccount(getStore(), claim.k) : null;
-    if (found) await endSession(getStore(), found, claim!.s);
+    if (found) {
+      await endSession(getStore(), found, claim!.s);
+      securityEvent(req, "signed_out", found.id);
+    }
     clearSession(res);
     res.json({ ok: true });
   } catch (err) {
@@ -332,9 +349,10 @@ router.post("/auth/signout", sameSite, async (req, res, next) => {
 });
 
 /** Sign out on every device, this one included. */
-router.post("/auth/signout-everywhere", sameSite, requireAccount, async (_req, res, next) => {
+router.post("/auth/signout-everywhere", sameSite, requireAccount, async (req, res, next) => {
   try {
     const ended = await endAllSessions(getStore(), account(res));
+    securityEvent(req, "signed_out_everywhere", account(res).id, { count: ended });
     clearSession(res);
     res.json({ ok: true, ended });
   } catch (err) {
@@ -350,6 +368,7 @@ router.post("/auth/password", sameSite, requireAccount, async (req, res, next) =
     const chosen = typeof req.body?.newPassword === "string" ? req.body.newPassword : "";
     if (!(await verifyPassword(current, me.passwordHash))) {
       await recordFailedSignIn(getStore(), me.email);
+      securityEvent(req, "password_check_failed", me.id);
       return res.status(401).json({ error: "That password is not correct.", fields: { currentPassword: "Not correct." } });
     }
     const problem = newPasswordProblem(chosen, me);
@@ -360,6 +379,7 @@ router.post("/auth/password", sameSite, requireAccount, async (req, res, next) =
     await saveAccount(store, updated);
     await endAllSessions(store, updated);
     await startSession(res, updated);
+    securityEvent(req, "password_changed", me.id);
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -397,12 +417,27 @@ router.put("/account/data", sameSite, requireAccount, async (req, res, next) => 
   }
 });
 
+/** New access keys for every workspace and board question this account owns; the old keys stop working at once. */
+router.post("/account/access-keys", sameSite, requireAccount, async (req, res, next) => {
+  try {
+    const keys = await replaceOwnedKeys(getStore(), account(res).id);
+    securityEvent(req, "access_keys_replaced", account(res).id, { count: Object.keys(keys.workspaces).length + Object.keys(keys.consultations).length });
+    res.json(keys);
+  } catch (err) {
+    next(err);
+  }
+});
+
 router.delete("/account", sameSite, requireAccount, async (req, res, next) => {
   try {
     const password = typeof req.body?.password === "string" ? req.body.password : "";
-    if (!(await verifyPassword(password, account(res).passwordHash))) return res.status(401).json({ error: "That password is not correct." });
+    if (!(await verifyPassword(password, account(res).passwordHash))) {
+      securityEvent(req, "password_check_failed", account(res).id);
+      return res.status(401).json({ error: "That password is not correct." });
+    }
     await deleteOwnedRecords(getStore(), account(res).id);
     await deleteAccount(getStore(), account(res));
+    securityEvent(req, "account_deleted", account(res).id);
     clearSession(res);
     res.json({ ok: true });
   } catch (err) {
