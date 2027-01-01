@@ -51,7 +51,7 @@ Status key:
 | 6.2.1 | Approved crypto; failures handled safely | Met (review) | AES-256-GCM, HKDF, HMAC-SHA256, scrypt; a decrypt failure gives an empty workspace, not an error leak |
 | 6.4.1 | Secrets in a key vault | Unverified | Azure Key Vault references in `infra/azure`; on Replit they are in Replit Secrets (not customer-controlled, R-01) |
 | 7.1.1 | No credentials or session tokens in logs | Met (review) | `app.ts` serialisers; token redaction tested in `api.test.ts` |
-| 7.1.3 | Security events logged | Not met | No audit event log (T8) |
+| 7.1.3 | Security events logged | Met (test) | Account events by account id (`access-keys.test.ts`); access-control refusals appear in request logs |
 | 7.4.1 | Generic error messages | Met (review) | 500 gives "Something went wrong"; errors are logged on the server |
 | 8.1.1 | Sensitive data not cached by intermediaries | Partial | `no-store` on health; API JSON has no explicit `Cache-Control: no-store` (follow-up) |
 | 8.3.1 | Sensitive data in the body or headers, not the URL | Partial | Questionnaire tokens are in the URL by design (link in an email); redacted from logs; no-referrer |
@@ -74,4 +74,4 @@ Status key:
 | 14.4.x | Security headers (CSP, nosniff, HSTS, frame-ancestors, Referrer-Policy) | Met (test) | `app.ts`; `api.test.ts` header checks |
 | 14.5.3 | CORS origin allow-list | Met (review) | Only `/api/healthz` sends `Access-Control-Allow-Origin: *`; it returns no data |
 
-**Totals (this subset):** 34 Met (test or review), 10 Partial, 6 Not met, 4 Unverified, 1 N/A. Level 2 is **not achieved**: the "Not met" rows (MFA, recovery, credential-change notification, security event log) are L2 requirements.
+**Totals (this subset):** 35 Met (test or review), 10 Partial, 5 Not met, 4 Unverified, 1 N/A. Level 2 is **not achieved**: the "Not met" rows (MFA, recovery, credential-change notification) are L2 requirements.

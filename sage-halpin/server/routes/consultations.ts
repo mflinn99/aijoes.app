@@ -1,5 +1,5 @@
 import { Router, type Request, type Response, type NextFunction } from "express";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import {
   AGENT_IDS,
   AGENT_PERSONAS,
@@ -23,6 +23,7 @@ import { getStore, type Store } from "../store.js";
 import { emailProvider, escapeHtml, publicBaseUrl, sendEmail } from "../email.js";
 import { EMAIL_FOOTER_HTML, EMAIL_FOOTER_TEXT } from "../../shared/contact.js";
 import { addLesson, agentKnowledge, authorisedWorkspace, saveDecision, saveWorkspace, type DecisionRecord } from "../workspace.js";
+import { keyOpens } from "../access-keys.js";
 import { SIGN_IN_FIRST, accountIfRequired, bearerToken, signedIn, withOwner } from "../session.js";
 import {
   deleteAllFiles,
@@ -210,11 +211,7 @@ async function requireLead(req: Request, res: Response, next: NextFunction) {
   try {
     const c = await loadConsultation(getStore(), String(req.params.id));
     const token = bearerToken(req);
-    const ok =
-      c !== null &&
-      token.length > 0 &&
-      timingSafeEqual(Buffer.from(hash(token), "hex"), Buffer.from(c.adminTokenHash, "hex"));
-    if (!ok) {
+    if (!c || !(await keyOpens(getStore(), partition(c.id), token, c.adminTokenHash))) {
       // Same answer for a missing consultation and a wrong token.
       res.status(404).json({ error: "Consultation not found" });
       return;

@@ -1,3 +1,5 @@
+import { applyConsultationKeys } from "./consultations";
+import { loadOrganisation, saveOrganisation } from "./organisation";
 import { getStorageUser, setStorageUser } from "./userScope";
 
 // Accounts in the browser: sign up, sign in and out, and keeping the account's
@@ -264,4 +266,22 @@ export async function signOut({ everywhere = false } = {}): Promise<void> {
 /** Changes the password. Other devices are signed out; this one stays signed in. */
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
   await call("/auth/password", { method: "POST", body: JSON.stringify({ currentPassword, newPassword }) });
+}
+
+/**
+ * Replaces the access keys on everything this account owns, and saves the new
+ * ones here and to the account. Returns how many were replaced, and how many
+ * saved items weren't (expired, or not opened since signing in).
+ */
+export async function replaceAccessKeys(): Promise<{ replaced: number; left: number }> {
+  const keys = await post<{ workspaces: Record<string, string>; consultations: Record<string, string> }>("/account/access-keys", {});
+  const org = loadOrganisation();
+  let left = applyConsultationKeys(keys.consultations);
+  if (org.workspace) {
+    const adminToken = keys.workspaces[org.workspace.id];
+    if (adminToken) saveOrganisation({ ...org, workspace: { ...org.workspace, adminToken } });
+    else left += 1;
+  }
+  await saveNow();
+  return { replaced: Object.keys(keys.workspaces).length + Object.keys(keys.consultations).length, left };
 }

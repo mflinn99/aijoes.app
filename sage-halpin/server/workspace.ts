@@ -1,4 +1,5 @@
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import { keyOpens } from "./access-keys.js";
 import { deleteAllFiles, documentsBlock } from "./files.js";
 import {
   AGENT_IDS,
@@ -106,10 +107,6 @@ const ID = /^[A-Za-z0-9_-]{8,64}$/;
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 export const newId = (bytes = 12) => randomBytes(bytes).toString("base64url");
 
-export function tokenMatches(token: string, expectedHash: string): boolean {
-  return token.length > 0 && timingSafeEqual(Buffer.from(hashToken(token), "hex"), Buffer.from(expectedHash, "hex"));
-}
-
 export async function loadWorkspace(store: Store, id: string): Promise<Workspace | null> {
   if (!ID.test(id)) return null;
   return store.get<Workspace>(workspacePartition(id), META);
@@ -122,7 +119,7 @@ export async function saveWorkspace(store: Store, ws: Workspace): Promise<void> 
 /** Workspace for a request carrying its admin token, or null. */
 export async function authorisedWorkspace(store: Store, id: string, token: string): Promise<Workspace | null> {
   const ws = await loadWorkspace(store, id);
-  return ws && tokenMatches(token, ws.adminTokenHash) ? ws : null;
+  return ws && (await keyOpens(store, workspacePartition(id), token, ws.adminTokenHash)) ? ws : null;
 }
 
 export async function listWorkspaces(store: Store): Promise<Workspace[]> {

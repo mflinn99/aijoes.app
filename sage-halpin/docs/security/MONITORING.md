@@ -40,9 +40,10 @@ Retention: 90 days in the workspace. Archive for 1 year is a follow-up.
    `@azure/monitor-opentelemetry` SDK is added and configured with the
    managed identity. Until then, App Service 5xx and Front Door metrics
    cover errors.
-2. **Security events (sign-in failures, lockouts, password changes) are not
-   emitted as structured events** (`REMEDIATION-PLAN.md` #15). The lockout
-   rate can't be alerted on until they are.
+2. **Nothing alerts on security events yet.** Sign-in failures, lockouts,
+   password changes and the rest are written to the app log as
+   `security.event` with the account id (`server/audit.ts`), but alert rules
+   need item 1 first.
 3. **Defender for Cloud plans are subscription-scoped and not in the
    Bicep.** Enable App Service, Key Vault, Storage and open-source
    relational databases in the portal, or with

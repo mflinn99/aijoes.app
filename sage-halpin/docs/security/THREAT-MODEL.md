@@ -15,7 +15,7 @@ Scope: the Sentinel8 platform (app, API, data, AI calls, horizon scanner), its A
 | T5 | Tampering | Changing another tenant's data | Every route authorises on the server (session or hashed token); the tenancy tests | Workspace creation without an account (R-04/R-07) | 4.1.x |
 | T6 | Tampering | SQL injection | Parameterised queries; keys validated; table name allow-listed | — | 5.3.4 |
 | T7 | Tampering | Supply-chain compromise (npm, actions) | Lockfile; actions pinned by SHA; Dependabot; dependency review; SBOM; CodeQL | Provenance verification; base images pinned by digest | 10.3.x, 14.2.x |
-| T8 | Repudiation | No record of who changed what | Request logs (method, path, status, time) | An audit event log for account security events (sign-in, password change, sign out everywhere) is **not implemented** | 7.1.x |
+| T8 | Repudiation | No record of who changed what | Request logs (method, path, status, time); account security events by account id (`server/audit.ts`) | Events go to the app log only: no tamper-evident store or alerts until App Insights is connected | 7.1.x |
 | T9 | Information disclosure | Personal data to the AI provider | Sent only per question; data minimised (the prompt builder) | DPIA; provider terms (R-08) | 8.3.x |
 | T10 | Information disclosure | Secrets or personal data in logs | Bodies never logged; tokens redacted; no cookies logged | Log review once on Azure | 7.1.1 |
 | T11 | Information disclosure | Origin reached directly, bypassing the WAF | Azure: public access disabled, Private Link origin, FDID check | Verify after deploy (`infra/azure/README.md`) | — |
