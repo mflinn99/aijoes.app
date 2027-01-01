@@ -45,6 +45,15 @@ paths = ['''^sage-halpin/tests/auth\.test\.ts$''']
 regexTarget = "line"
 regexes = ['''process\.env\.SESSION_SECRET = "second-secret-0123456789abcdef-012345678";''']
 
+# The same fixture in the two-step tests: it proves recovery codes still work
+# after the session secret is rotated. Never used outside the test process.
+[[rules.allowlists]]
+description = "SESSION_SECRET test fixture in sage-halpin two-step tests"
+condition = "AND"
+paths = ['''^sage-halpin/tests/two-step\.test\.ts$''']
+regexTarget = "line"
+regexes = ['''process\.env\.SESSION_SECRET = "second-secret-0123456789abcdef-012345678";''']
+
 # The example env file leaves the Duffel token empty; the rule matches the
 # next variable's name across the blank value.
 [[rules.allowlists]]
